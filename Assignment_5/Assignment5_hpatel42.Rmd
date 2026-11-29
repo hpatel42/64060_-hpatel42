@@ -1,0 +1,579 @@
+---
+title: "Assignment- 5"
+author: "Hetu Patel"
+date: '2026-11-28'
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+cereals <- read.csv("~/Desktop/Fall 2026/Fundamentals of machine Learning/Assignment 5/Cereals.csv")
+
+head(cereals)
+str(cereals)
+dim(cereals)
+```
+
+```{r}
+library(cluster)
+library(dplyr)
+```
+
+```{r}
+# Check missing values in each column
+colSums(is.na(cereals))
+
+# Remove observations with missing values
+cereals_clean <- na.omit(cereals)
+
+# Check dimensions after cleaning
+dim(cereals_clean)
+
+# Confirm missing values have been removed
+colSums(is.na(cereals_clean))
+# Missing values were identified in carbohydrates, sugars, and potassium. All incomplete observations were removed, leaving 74 cereals for hierarchical clustering.
+```
+
+```{r}
+# Select numerical variables
+cereal_numeric <- cereals_clean %>%
+  select(where(is.numeric))
+
+# Display selected variable names
+names(cereal_numeric)
+
+# Normalize numerical measurements
+cereal_scaled <- scale(cereal_numeric)
+
+# View normalized data
+head(cereal_scaled)
+# Numerical variables were standardized because they have different measurement scales. Standardization ensures that each variable contributes fairly to Euclidean distance.
+```
+
+```{r}
+# Single Linkage
+agnes_single <- agnes(
+  cereal_scaled,
+  metric = "euclidean",
+  stand = FALSE,
+  method = "single"
+)
+```
+
+```{r}
+# Complete linkage
+agnes_complete <- agnes(
+  cereal_scaled,
+  metric = "euclidean",
+  stand = FALSE,
+  method = "complete"
+)
+```
+
+```{r}
+# Average linkage
+agnes_average <- agnes(
+  cereal_scaled,
+  metric = "euclidean",
+  stand = FALSE,
+  method = "average"
+)
+```
+
+```{r}
+# Ward's method
+agnes_ward <- agnes(
+  cereal_scaled,
+  metric = "euclidean",
+  stand = FALSE,
+  method = "ward"
+)
+```
+
+```{r}
+# Compare agglomerative coefficients
+
+method_comparison <- data.frame(
+  Method = c(
+    "Single",
+    "Complete",
+    "Average",
+    "Ward"
+  ),
+
+  Agglomerative_Coefficient = c(
+    agnes_single$ac,
+    agnes_complete$ac,
+    agnes_average$ac,
+    agnes_ward$ac
+  )
+)
+
+print(method_comparison)
+# A higher agglomerative coefficient indicates that the method forms a stronger hierarchical clustering structure which is for ward's method (0.905).
+```
+
+```{r}
+# Convert agnes objects into hclust objects
+
+hc_single <- as.hclust(agnes_single)
+hc_complete <- as.hclust(agnes_complete)
+hc_average <- as.hclust(agnes_average)
+hc_ward <- as.hclust(agnes_ward)
+
+# Display all four dendrograms
+
+par(mfrow = c(2, 2))
+
+plot(
+  hc_single,
+  main = "Single Linkage",
+  xlab = "",
+  sub = ""
+)
+
+plot(
+  hc_complete,
+  main = "Complete Linkage",
+  xlab = "",
+  sub = ""
+)
+
+plot(
+  hc_average,
+  main = "Average Linkage",
+  xlab = "",
+  sub = ""
+)
+
+plot(
+  hc_ward,
+  main = "Ward Linkage",
+  xlab = "",
+  sub = ""
+)
+
+par(mfrow = c(1, 1))
+```
+
+```{r}
+# Store the four clustering methods
+
+methods <- list(
+  Single = hc_single,
+  Complete = hc_complete,
+  Average = hc_average,
+  Ward = hc_ward
+)
+
+# Calculate Euclidean distance
+distance_matrix <- dist(cereal_scaled)
+
+# Create an empty results table
+silhouette_results <- data.frame()
+
+# Compare silhouette scores
+for (method_name in names(methods)) {
+
+  for (k in 2:6) {
+
+    clusters <- cutree(
+      methods[[method_name]],
+      k = k
+    )
+
+    sil <- silhouette(
+      clusters,
+      distance_matrix
+    )
+
+    avg_sil <- mean(sil[, 3])
+
+    silhouette_results <- rbind(
+      silhouette_results,
+      data.frame(
+        Method = method_name,
+        Clusters = k,
+        Silhouette = avg_sil
+      )
+    )
+  }
+}
+
+# Display results
+print(silhouette_results)
+```
+
+```{r}
+# Find the highest silhouette score
+
+best_result <- silhouette_results[
+  which.max(silhouette_results$Silhouette),
+]
+
+print(best_result)
+# I compared single, complete, average, and Ward linkage using agglomerative coefficients and silhouette scores. An independent calculation found that average linkage with two clusters had a silhouette score of approximately 0.405, but produced highly unbalanced groups of 71 and 3 cereals. Ward's method is a more useful choice for creating interpretable groups. So in conclusion Although average linkage produced a higher silhouette score, Ward's method was preferred for its more useful cluster structure.
+```
+
+```{r}
+# Select Ward's hierarchical clustering
+best_hc <- hc_ward
+
+# Choose three clusters
+k <- 3
+
+# Assign cereals to clusters
+cereal_clusters <- cutree(
+  best_hc,
+  k = k
+)
+
+# Add cluster assignments to cleaned dataset
+cereals_clean$Cluster <- as.factor(cereal_clusters)
+
+# Display number of cereals in each cluster
+table(cereals_clean$Cluster)
+```
+
+```{r}
+# Plot Ward dendrogram
+
+plot(
+  best_hc,
+  main = "Hierarchical Clustering - Ward Method",
+  xlab = "Breakfast Cereals",
+  ylab = "Height",
+  sub = ""
+)
+
+# Highlight three clusters
+
+rect.hclust(
+  best_hc,
+  k = 3,
+  border = 2:4
+)
+# I selected three clusters using Ward's method. The clusters contain 23, 21, and 30 cereals, providing reasonably balanced groups for further nutritional analysis.
+```
+
+```{r}
+# Calculate cluster characteristics
+
+cluster_summary <- cereals_clean %>%
+  group_by(Cluster) %>%
+  summarise(
+    Calories = mean(calories),
+    Protein = mean(protein),
+    Fat = mean(fat),
+    Sodium = mean(sodium),
+    Fiber = mean(fiber),
+    Carbohydrates = mean(carbo),
+    Sugars = mean(sugars),
+    Potassium = mean(potass),
+    Rating = mean(rating),
+    Number_of_Cereals = n()
+  )
+
+# Display cluster summary
+print(cluster_summary)
+```
+
+```{r}
+# Perform Principal Component Analysis
+
+pca_result <- prcomp(
+  cereal_scaled,
+  center = FALSE,
+  scale. = FALSE
+)
+
+# Plot first two principal components
+
+plot(
+  pca_result$x[, 1:2],
+  col = cereal_clusters,
+  pch = 19,
+  xlab = "Principal Component 1",
+  ylab = "Principal Component 2",
+  main = "Cereal Clusters Using Ward Method"
+)
+
+# Add legend
+
+legend(
+  "topright",
+  legend = paste("Cluster", 1:3),
+  col = 1:3,
+  pch = 19
+)
+# The three clusters have different nutritional characteristics. Cluster 1 has relatively higher fiber and protein, Cluster 2 has higher sugar, and Cluster 3 has lower calories and fat.
+```
+
+```{r}
+# Set seed for reproducibility
+set.seed(123)
+
+# Total number of observations
+n <- nrow(cereal_scaled)
+
+# Randomly select Partition A
+partition_A <- sample(
+  1:n,
+  size = floor(n / 2)
+)
+
+# Remaining observations become Partition B
+partition_B <- setdiff(
+  1:n,
+  partition_A
+)
+
+# Create the two datasets
+data_A <- cereal_scaled[partition_A, ]
+
+data_B <- cereal_scaled[partition_B, ]
+
+
+dim(data_A)
+
+dim(data_B)
+```
+
+```{r}
+# Perform hierarchical clustering on Partition A
+
+agnes_A <- agnes(
+  data_A,
+  metric = "euclidean",
+  stand = FALSE,
+  method = "ward"
+)
+
+# Convert to hierarchical clustering object
+hc_A <- as.hclust(agnes_A)
+
+# Create three clusters
+clusters_A <- cutree(
+  hc_A,
+  k = 3
+)
+
+table(clusters_A)
+```
+
+```{r}
+# Calculate centroids for Partition A
+
+centroids_A <- aggregate(
+  as.data.frame(data_A),
+  by = list(Cluster = clusters_A),
+  FUN = mean
+)
+
+# Display centroids
+print(centroids_A)
+```
+
+```{r}
+# Extract centroid values
+
+centroid_values <- as.matrix(
+  centroids_A[, -1]
+)
+
+# Calculate distances from Partition B to centroids
+
+distance_matrix_B <- sapply(
+  1:3,
+  function(i) {
+
+    rowSums(
+      sweep(
+        data_B,
+        2,
+        centroid_values[i, ],
+        "-"
+      )^2
+    )
+
+  }
+)
+
+# Assign each cereal to the closest centroid
+
+predicted_B <- max.col(
+  -distance_matrix_B
+)
+
+table(predicted_B)
+```
+
+```{r}
+# Original assignments from full-data clustering
+
+original_B <- cereal_clusters[partition_B]
+
+# Compare the assignments
+
+comparison <- table(
+  Original = original_B,
+  Predicted = predicted_B
+)
+
+print(comparison)
+```
+
+```{r}
+# Function to calculate Adjusted Rand Index
+
+calculate_ARI <- function(actual, predicted) {
+
+  tab <- table(actual, predicted)
+
+  choose2 <- function(x) {
+    x * (x - 1) / 2
+  }
+
+  sum_cells <- sum(choose2(tab))
+
+  sum_rows <- sum(choose2(rowSums(tab)))
+
+  sum_cols <- sum(choose2(colSums(tab)))
+
+  n <- sum(tab)
+
+  total_pairs <- choose2(n)
+
+  expected <- (sum_rows * sum_cols) / total_pairs
+
+  maximum <- (sum_rows + sum_cols) / 2
+
+  ARI <- (sum_cells - expected) /
+    (maximum - expected)
+
+  return(ARI)
+}
+
+# Calculate Adjusted Rand Index
+
+ari_result <- calculate_ARI(
+  original_B,
+  predicted_B
+)
+
+# Display result
+
+print(ari_result)
+# # The clusters show differences in nutritional characteristics, but the stability analysis indicates limited consistency between the partition-based assignments and the full-data clusters. There is a weak cluster stability.
+```
+
+```{r}
+# Select nutritional variables only
+
+healthy_data <- cereals_clean %>%
+  select(
+    calories,
+    protein,
+    fat,
+    sodium,
+    fiber,
+    carbo,
+    sugars,
+    potass
+  )
+
+# View nutritional data
+
+head(healthy_data)
+```
+
+```{r}
+# Standardize nutritional measurements
+
+healthy_scaled <- scale(healthy_data)
+
+# View standardized data
+
+head(healthy_scaled)
+# Yes, the nutritional data should be normalized because the variables have different measurement scales. Only relevant nutritional variables should be included, excluding manufacturer, shelf position, consumer rating, and other non-nutritional data.
+```
+
+```{r}
+# Apply Ward hierarchical clustering
+
+healthy_agnes <- agnes(
+  healthy_scaled,
+  metric = "euclidean",
+  stand = FALSE,
+  method = "ward"
+)
+
+# Convert into hierarchical clustering object
+
+healthy_hc <- as.hclust(healthy_agnes)
+
+# Create three nutritional clusters
+
+healthy_clusters <- cutree(
+  healthy_hc,
+  k = 3
+)
+
+# Add nutritional cluster assignments
+
+cereals_clean$Healthy_Cluster <- as.factor(
+  healthy_clusters
+)
+
+# Display cluster sizes
+
+table(cereals_clean$Healthy_Cluster)
+```
+
+```{r}
+# Calculate average nutritional values
+
+healthy_summary <- cereals_clean %>%
+  group_by(Healthy_Cluster) %>%
+  summarise(
+    Calories = mean(calories),
+    Protein = mean(protein),
+    Fat = mean(fat),
+    Sodium = mean(sodium),
+    Fiber = mean(fiber),
+    Carbohydrates = mean(carbo),
+    Sugars = mean(sugars),
+    Potassium = mean(potass),
+    Number_of_Cereals = n()
+  )
+
+# Display results
+
+print(healthy_summary)
+# Cluster 1 has higher protein, fiber, and potassium, together with lower calories and sugar.
+```
+
+```{r}
+# Display cereals in Cluster 1
+
+healthy_cereals <- cereals_clean %>%
+  filter(Healthy_Cluster == 1) %>%
+  select(
+    name,
+    calories,
+    protein,
+    fat,
+    sodium,
+    fiber,
+    sugars,
+    potass
+  )
+
+print(healthy_cereals)
+# Cluster 2 was identified as the promising healthy cereal group. It contains cereals with relatively low calories and sugar, higher protein, and substantially higher fiber and potassium.
+```
+
+# Conclusion: Hierarchical clustering was performed on the breakfast cereal dataset after removing observations with missing values. Numerical variables were standardized before calculating Euclidean distances. Four linkage methods were compared: single, complete, average, and Ward. Ward's method was selected for the main analysis because it produced more balanced and interpretable groups. Three clusters were selected for further analysis. The cluster summaries showed differences in nutritional characteristics, including calories, protein, fat, fiber, and sugar. Cluster stability was evaluated by dividing the dataset into two partitions, calculating centroids, and assigning records based on their closest centroid. Finally, a separate nutritional clustering analysis identified a promising group of cereals with higher fiber and protein and relatively low calories and sugar. These cereals could be considered for further evaluation for school cafeterias.
